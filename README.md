@@ -14,7 +14,7 @@ Personal values have been replaced with `<PLACEHOLDER>` names. Replace them with
 | `<LAPTOP_HOST>` | .local/bin/update-fleet, .local/bin/st-add-folder | SSH host name of the laptop |
 | `<DEV_HOST>` | .local/bin/update-fleet, .local/bin/st-add-folder | SSH host name of the dev VM |
 | `<CLOUD_HOST>` | .local/bin/update-fleet | SSH host name of the cloud server |
-| `<INVENTORY>` | .local/bin/update-fleet | Ansible inventory file name |
+| `<INVENTORY>` | .local/bin/update-fleet | Inventory file name; see ansible/inventory.example |
 | `<EMAIL>` | .local/bin/mail-check | Mailbox address to check |
 | `<IMAP_SERVER>` | .local/bin/mail-check | IMAP server of that mailbox |
 | `<MAIL_PROVIDER>` | .local/bin/mail-check | Comment only: name of the mail provider |

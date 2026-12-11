@@ -1,0 +1,4 @@
+<DEV_HOST>
+<LAPTOP_HOST>
+<CLOUD_HOST>
+<DESKTOP_HOST> ansible_connection=local
