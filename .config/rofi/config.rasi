@@ -1,0 +1,77 @@
+configuration {
+    font: "monospace 12";
+    show-icons: false;
+    drun-display-format: "{name}";
+    combi-display-format: "{text}";
+}
+
+* {
+    bg:      #2c2c2ce6;
+    bg-alt:  #383838;
+    fg:      #d6d6d6;
+    accent:  #87afd7;
+    muted:   #5f87af;
+    background-color: transparent;
+    text-color: @fg;
+}
+
+window {
+    background-color: @bg;
+    border: 2px;
+    border-color: @accent;
+    border-radius: 8px;
+    width: 480px;
+    padding: 12px;
+}
+
+mainbox {
+    spacing: 8px;
+    children: [inputbar, listview];
+}
+
+inputbar {
+    background-color: @bg-alt;
+    border-radius: 6px;
+    padding: 8px 10px;
+    spacing: 8px;
+    children: [prompt, entry];
+}
+
+prompt {
+    text-color: @accent;
+}
+
+entry {
+    placeholder: "Search";
+    placeholder-color: @muted;
+}
+
+listview {
+    lines: 8;
+    scrollbar: false;
+    spacing: 2px;
+}
+
+element {
+    padding: 6px 10px;
+    border-radius: 6px;
+}
+
+element selected.normal {
+    background-color: @accent;
+    text-color: #1c1c1c;
+}
+
+element-text {
+    text-color: inherit;
+}
+
+element normal.normal,
+element alternate.normal,
+element normal.urgent,
+element alternate.urgent,
+element normal.active,
+element alternate.active {
+    background-color: transparent;
+    text-color: @fg;
+}

@@ -1,0 +1,6 @@
+[Unit]
+Description=Sort files in ~/Downloads
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/sort-downloads.sh

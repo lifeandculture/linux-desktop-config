@@ -1,0 +1,21 @@
+Prefix                    Ctrl+J (or Ctrl+F)
+Reload config             prefix, r
+New window (in ~)         prefix, c
+Split left/right          prefix, v
+Split top/bottom          prefix, h
+Switch pane               Alt+Arrow keys
+Previous/next window      Shift+Left / Shift+Right
+Move window left/right    Ctrl+Shift+Left / Ctrl+Shift+Right
+Sync panes on/off         prefix, y
+Clear history             prefix, L
+Enter copy mode           prefix, [   (tmux default)
+Copy mode: start select   v
+Copy mode: copy and exit  y
+Paste buffer              prefix, p
+Mouse drag                selects and copies; middle-click pastes
+List all tmux keys        prefix, ?
+This cheatsheet           prefix, k
+Swap pane previous        prefix, {   (tmux default)
+Swap pane next            prefix, }   (tmux default)
+Rotate panes forward      prefix, Ctrl+o   (tmux default)
+Cycle pane layouts        prefix, Space   (tmux default)

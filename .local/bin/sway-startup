@@ -1,0 +1,32 @@
+#!/bin/bash
+# Start the desktop layout: tmux sessions and foot windows.
+# Only runs when both monitors are present (the main desktop).
+swaymsg -t get_outputs -r | grep -q '"DP-2"' || exit 0
+swaymsg -t get_outputs -r | grep -q '"HDMI-A-1"' || exit 0
+
+# tmux sessions: created detached, and only if they don't already exist
+if ! tmux has-session -t rtorrent 2>/dev/null; then
+    tmux new-session -d -s rtorrent 'rtorrent'
+    tmux split-window -v -t rtorrent 'htop'
+fi
+if ! tmux has-session -t working 2>/dev/null; then
+    tmux new-session -d -s working
+    tmux split-window -h -t working
+    tmux split-window -v -t working
+    tmux select-pane -L -t working
+fi
+
+# Workspace 1: two foot windows side by side
+swaymsg 'workspace "1 - Communication"; layout splith'
+swaymsg 'exec foot tmux attach -t rtorrent'
+sleep 1
+swaymsg 'exec foot'
+sleep 1
+
+# Workspace 3: one foot window with the working session
+swaymsg 'workspace "3 - Terminal"'
+swaymsg 'exec foot tmux attach -t working'
+sleep 1
+
+# finish on workspace 1
+swaymsg 'workspace "1 - Communication"'

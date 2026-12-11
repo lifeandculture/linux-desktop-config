@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+INVENTORY="$HOME/ansible/<INVENTORY>"
+export ANSIBLE_CONFIG="$HOME/ansible/ansible.cfg"
+REMOTE_HOSTS=("<LAPTOP_HOST>" "<DEV_HOST>")
+CLOUD_HOST="<CLOUD_HOST>"
+
+echo "=== 1. Checking which machines are online ==="
+ONLINE_HOSTS=()
+ALL_CANDIDATES=("<DESKTOP_HOST>" "${REMOTE_HOSTS[@]}" "$CLOUD_HOST")
+
+for host in "${ALL_CANDIDATES[@]}"; do
+    if ansible "$host" -i "$INVENTORY" -m ping >/dev/null 2>&1; then
+        echo "  [ONLINE]  $host"
+        ONLINE_HOSTS+=("$host")
+    else
+        echo "  [OFFLINE] $host (skipping)"
+    fi
+done
+
+echo ""
+echo "=== 2. Previewing available updates on local desktop (<DESKTOP_HOST>) ==="
+sudo dnf check-upgrade --refresh
+CHECK_EXIT=$?
+
+if [[ $CHECK_EXIT -eq 0 ]]; then
+    echo "No updates available on local desktop. Skipping local update."
+elif [[ $CHECK_EXIT -eq 100 ]]; then
+    echo ""
+    read -rp "Proceed with updating local desktop (<DESKTOP_HOST>) first? [y/N]: " confirm_local
+    if [[ ! "$confirm_local" =~ ^[Yy]$ ]]; then
+        echo "Aborted by user. No changes made."
+        exit 0
+    fi
+
+    echo ""
+    echo "=== 3. Updating local desktop (<DESKTOP_HOST>) ==="
+    if ! sudo dnf update -y; then
+        echo "Local desktop update failed! Aborting before touching remote machines."
+        exit 1
+    fi
+else
+    echo "Error checking updates on local desktop (exit code $CHECK_EXIT). Aborting."
+    exit 1
+fi
+
+# Build list of online remote hosts
+ONLINE_REMOTE_HOSTS=()
+for host in "${REMOTE_HOSTS[@]}"; do
+    for online in "${ONLINE_HOSTS[@]}"; do
+        if [[ "$host" == "$online" ]]; then
+            ONLINE_REMOTE_HOSTS+=("$host")
+        fi
+    done
+done
+
+if [[ ${#ONLINE_REMOTE_HOSTS[@]} -gt 0 ]]; then
+    REMOTE_LIST=$(IFS=,; echo "${ONLINE_REMOTE_HOSTS[*]}")
+    echo ""
+    read -rp "Update online remote hosts ($REMOTE_LIST)? [y/N]: " confirm_remote
+    if [[ "$confirm_remote" =~ ^[Yy]$ ]]; then
+        ansible "$REMOTE_LIST" -i "$INVENTORY" -b -K -m dnf -a "name=* state=latest update_cache=yes"
+    else
+        echo "Skipped remote updates."
+    fi
+else
+    echo ""
+    echo "No remote machines are currently online."
+fi
+
+# Check if cloud server is online
+CLOUD_ONLINE=false
+for online in "${ONLINE_HOSTS[@]}"; do
+    if [[ "$online" == "$CLOUD_HOST" ]]; then
+        CLOUD_ONLINE=true
+    fi
+done
+
+if [[ "$CLOUD_ONLINE" == true ]]; then
+    echo ""
+    read -rp "Update $CLOUD_HOST (requires cloud server sudo password)? [y/N]: " confirm_cloud
+    if [[ "$confirm_cloud" =~ ^[Yy]$ ]]; then
+        ansible "$CLOUD_HOST" -i "$INVENTORY" -b -K -m dnf -a "name=* state=latest update_cache=yes"
+    else
+        echo "Skipped $CLOUD_HOST update."
+    fi
+fi
+
+echo ""
+echo "=== 4. Checking reboot status across online hosts ==="
+# Check local desktop
+if sudo dnf needs-restarting -r >/dev/null 2>&1; then
+    echo "  [OK]             <DESKTOP_HOST> (no reboot needed)"
+else
+    echo "  [REBOOT NEEDED]  <DESKTOP_HOST>"
+fi
+
+# Check online remote hosts together (single sudo prompt)
+if [[ ${#ONLINE_REMOTE_HOSTS[@]} -gt 0 ]]; then
+    REMOTE_LIST=$(IFS=,; echo "${ONLINE_REMOTE_HOSTS[*]}")
+    echo "Checking remote hosts ($REMOTE_LIST)..."
+    ansible "$REMOTE_LIST" -i "$INVENTORY" -b -K -m command -a "dnf needs-restarting -r"
+fi
+
+# Check cloud server if online
+if [[ "$CLOUD_ONLINE" == true ]]; then
+    echo "Checking $CLOUD_HOST..."
+    ansible "$CLOUD_HOST" -i "$INVENTORY" -b -K -m command -a "dnf needs-restarting -r"
+fi
+
+echo ""
+echo "=== Fleet check complete ==="

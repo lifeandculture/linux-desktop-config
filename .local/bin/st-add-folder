@@ -1,0 +1,263 @@
+#!/usr/bin/env bash
+# st-add-folder: share a NEW folder across <DESKTOP_HOST>, <LAPTOP_HOST> and <DEV_HOST>
+# from the desktop terminal, using syncthing cli and ssh.
+# Script version of ~/Documents/how-to-cli-syncthing sections 1-6.
+# Lines starting with # are comments/explainers. Everything else is code.
+#
+# Before running (same as the how-to):
+# - Syncthing running on all three machines, ssh to laptop and dev works
+#   without a password. Dev (UTM) must be running.
+# - Try it with --dry-run first: it does the read-only checks for real and
+#   only PRINTS the commands that would change anything.
+#
+# set -u  = stop if a variable is used before it is set (catches typos).
+# pipefail = a pipe (a | b) counts as failed if any part fails, not just b.
+# No set -e on purpose: the script checks each step itself and says what broke.
+set -uo pipefail
+
+# The two machines reached over ssh. The desktop is "here", so not listed.
+REMOTES=(<LAPTOP_HOST> <DEV_HOST>)
+
+usage() {
+    cat <<EOF
+Usage: st-add-folder [options] FOLDER
+
+FOLDER is a folder name inside the home folder (e.g. sync-test-folder).
+No spaces or slashes. Syncthing creates it if it does not exist.
+
+Options:
+  --id FID        Folder ID, same on all three (default: FOLDER)
+  --label LABEL   Name shown in the web page (default: FOLDER)
+  -n, --dry-run   Run the read-only checks, print the changes, make none
+  -y, --yes       Do not ask before continuing when the folder already
+                  has files on more than one machine
+  -h, --help      Show this help
+
+To undo: how-to-cli-syncthing section 8 (files on disk are kept).
+EOF
+}
+
+############################################################
+# READ THE OPTIONS (same as section 1 SETTINGS in the how-to)
+############################################################
+# DIR   = folder name inside the home folder (the FOLDER argument).
+# FID   = folder ID. Must be the SAME on all three and not in use yet.
+# LABEL = name shown in the web page (spaces are fine).
+# Start with everything off/empty, then go through the arguments one by one.
+# "shift" drops the argument just read, so $1 is always the next one.
+DRY_RUN=0 YES=0 DIR="" FID="" LABEL=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -n|--dry-run) DRY_RUN=1 ;;
+        -y|--yes)     YES=1 ;;
+        --id)         FID="${2:-}"; shift ;;
+        --label)      LABEL="${2:-}"; shift ;;
+        -h|--help)    usage; exit 0 ;;
+        -*)           echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+        *)            [[ -n "$DIR" ]] && { echo "Only one FOLDER, please." >&2; exit 2; }
+                      DIR="$1" ;;
+    esac
+    shift
+done
+
+# No FOLDER given = show the help and stop.
+[[ -z "$DIR" ]] && { usage >&2; exit 2; }
+# Drop a trailing slash, so "notes/" works the same as "notes".
+DIR="${DIR%/}"
+# ${X:-Y} = use X, or Y if X is empty. So ID and label default to the folder name.
+FID="${FID:-$DIR}"
+LABEL="${LABEL:-$DIR}"
+
+# die = print an error and stop the script.
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+# Names go into remote shell commands: keep them simple.
+# Only letters, digits, dot, underscore, dash. This also rules out spaces,
+# slashes (so nothing outside the home folder) and names starting with a dot.
+[[ "$DIR" =~ ^[A-Za-z0-9._-]+$ && "$DIR" != .* ]] \
+    || die "FOLDER '$DIR' must be a plain name in the home folder (letters, digits, . _ -; no spaces, no slashes)."
+[[ "$FID" =~ ^[A-Za-z0-9._-]+$ ]] \
+    || die "ID '$FID' may only use letters, digits, . _ -"
+
+# run: do it, or in dry-run just show it.
+# Every command that CHANGES something goes through run or rrun, so
+# --dry-run can never change anything. %q prints each word quoted the way
+# you would type it, e.g. Sync\ test, so the printed line can be copied.
+run() {
+    if (( DRY_RUN )); then
+        printf '  [dry-run]'; printf ' %q' "$@"; echo
+    else
+        "$@"
+    fi
+}
+# rrun HOST CMD: same, on a remote machine (CMD is already quoted).
+rrun() {
+    local host=$1; shift
+    if (( DRY_RUN )); then
+        echo "  [dry-run] ssh $host \"$*\""
+    else
+        ssh "$host" "$*"
+    fi
+}
+
+(( DRY_RUN )) && echo "*** DRY RUN: checks are real, changes are only printed ***"
+echo "Folder: ~/$DIR   ID: $FID   Label: $LABEL"
+echo
+
+############################################################
+echo "=== 1. Is the folder ID free on all three? ==="
+############################################################
+# Read-only. Lists the folder IDs on each machine and stops if FID is
+# already there. (The how-to only checked the desktop; this checks all three.)
+# It also proves early that Syncthing and ssh work on every machine.
+# grep -x = whole line must match, -F = plain text (no pattern characters),
+# so ID "notes" does not match a folder called "notes-old".
+check_free() {
+    local host=$1 list
+    if [[ $host == local ]]; then
+        list=$(syncthing cli config folders list) || die "syncthing cli failed on the desktop. Is Syncthing running?"
+    else
+        list=$(ssh "$host" 'syncthing cli config folders list') || die "Could not list folders on $host (off, ssh, or Syncthing not running)."
+    fi
+    if grep -qxF -- "$FID" <<<"$list"; then
+        die "Folder ID '$FID' is already in use on ${host/local/desktop}. Pick another with --id."
+    fi
+    echo "  ${host/local/desktop}: free"
+}
+check_free local
+for host in "${REMOTES[@]}"; do check_free "$host"; done
+echo
+
+############################################################
+echo "=== 2. Device IDs ==="
+############################################################
+# Read-only. Each machine reports its own ID ("myID"), so no guessing which
+# is which. get_id pulls the value out of the JSON: \K = keep only what comes
+# after this point, [^"]+ = everything up to the closing quote.
+# Want three long IDs. They start: desktop G2PTWMS, laptop IG2W3J3, dev C5TY46X.
+# A blank one = that machine is off, ssh failed, or Syncthing is not running.
+get_id() { grep -oP '"myID":\s*"\K[^"]+'; }
+DESKTOP_ID=$(syncthing cli show system | get_id)
+LAPTOP_ID=$(ssh <LAPTOP_HOST> syncthing cli show system | get_id)
+DEV_ID=$(ssh <DEV_HOST> syncthing cli show system | get_id)
+echo "  desktop: ${DESKTOP_ID:-<blank>}"
+echo "  laptop:  ${LAPTOP_ID:-<blank>}"
+echo "  dev:     ${DEV_ID:-<blank>}"
+[[ -n "$DESKTOP_ID" && -n "$LAPTOP_ID" && -n "$DEV_ID" ]] \
+    || die "A device ID is blank: that machine is off, ssh failed, or Syncthing is not running there."
+echo
+
+############################################################
+echo "=== 3. Does ~/$DIR already exist? ==="
+############################################################
+# Read-only. A missing folder is fine: Syncthing creates it.
+# If it already has files on more than one machine, they get merged and
+# there may be conflict copies (how-to-syncthing section 6), so ask first.
+# STATUS_CMD is one small test that runs the same way here and over ssh:
+#   missing / not-a-folder (a file with that name) / empty / files
+# The \$ stops $(ls -A ...) running here, so it runs on the other machine.
+# Count machines where it exists with files in it (merge / conflict risk).
+WITH_FILES=0
+report() {  # report NAME STATUS
+    case "$2" in
+        missing) echo "  $1: not there (Syncthing will create it)" ;;
+        empty)   echo "  $1: exists, empty" ;;
+        files)   echo "  $1: exists, HAS FILES"; WITH_FILES=$((WITH_FILES + 1)) ;;
+        *)       echo "  $1: could not check ($2)" ;;
+    esac
+}
+STATUS_CMD="if [ ! -e ~/$DIR ]; then echo missing; elif [ ! -d ~/$DIR ]; then echo not-a-folder; elif [ -z \"\$(ls -A ~/$DIR)\" ]; then echo empty; else echo files; fi"
+s=$(bash -c "$STATUS_CMD"); report desktop "$s"
+[[ $s == not-a-folder ]] && die "~/$DIR on the desktop is a file, not a folder."
+for host in "${REMOTES[@]}"; do
+    s=$(ssh "$host" "$STATUS_CMD" 2>&1); report "$host" "$s"
+    [[ $s == not-a-folder ]] && die "~/$DIR on $host is a file, not a folder."
+done
+if (( WITH_FILES > 1 )); then
+    echo "  WARNING: files on more than one machine -> they will be merged,"
+    echo "  maybe with conflict copies (how-to-syncthing section 6)."
+    if (( ! DRY_RUN && ! YES )); then
+        read -rp "  Continue? [y/N]: " ans
+        [[ "$ans" =~ ^[Yy]$ ]] || { echo "Aborted. No changes made."; exit 0; }
+    fi
+fi
+echo
+
+############################################################
+echo "=== 4. Desktop: add the folder, share with laptop and dev ==="
+############################################################
+# First real change. These print nothing when they work.
+# 1) add the folder  2) share it with laptop  3) share it with dev
+# 4) trashcan versioning = same safety net as Documents (desktop only).
+# If adding the folder fails, stop: nothing has been changed yet.
+# Web pages now: laptop and dev show "<DESKTOP_HOST> wants to share ...".
+# Do NOT click Add there; section 5 does it.
+run syncthing cli config folders add --id "$FID" --label "$LABEL" --path "$HOME/$DIR" \
+    || die "Adding the folder on the desktop failed. Nothing else was changed."
+run syncthing cli config folders "$FID" devices add --device-id "$LAPTOP_ID" || die "Sharing with laptop failed."
+run syncthing cli config folders "$FID" devices add --device-id "$DEV_ID"    || die "Sharing with dev failed."
+run syncthing cli config folders "$FID" versioning type set trashcan          || die "Setting trashcan versioning failed."
+echo
+
+############################################################
+echo "=== 5. Laptop and dev: add the same folder, shared back to desktop ==="
+############################################################
+# Each of them needs the folder added too, with the SAME ID, shared back to
+# the desktop. The same folder ID links them, so the "wants to share" notices
+# go away by themselves.
+# The values are filled in HERE before sending. %q quotes them so a label
+# like "Sync test" stays one value on the other side. ~ is left as it is, so
+# it means that machine's home folder.
+# && = the share step only runs if adding the folder worked.
+# A failure on one machine is noted and the other is still tried.
+qFID=$(printf %q "$FID"); qLABEL=$(printf %q "$LABEL"); qDESK=$(printf %q "$DESKTOP_ID")
+REMOTE_ADD="syncthing cli config folders add --id $qFID --label $qLABEL --path ~/$DIR && syncthing cli config folders $qFID devices add --device-id $qDESK"
+FAILED=()
+for host in "${REMOTES[@]}"; do
+    echo "== $host"
+    rrun "$host" "$REMOTE_ADD" || FAILED+=("$host")
+done
+(( ${#FAILED[@]} )) && die "Failed on: ${FAILED[*]}. The desktop side is done; fix and rerun section 5 of the how-to for those."
+echo
+
+if (( DRY_RUN )); then
+    echo "=== 6. Checks skipped (dry run). No changes were made. ==="
+    exit 0
+fi
+
+############################################################
+echo "=== 6. Check it worked ==="
+############################################################
+# Read-only. OK starts at 1 and becomes 0 if any check fails.
+# a) Folder created on the desktop? Syncthing makes it a moment after the
+#    add, so wait up to 5 seconds for it.
+# b) All three list the new FID?
+# c) Any conflict copies anywhere? (none = nothing printed)
+# The file test from the how-to (write a file, read it on both) is NOT done
+# here, so nothing is left in a real folder. The end message shows how.
+OK=1
+for i in 1 2 3 4 5; do [[ -d "$HOME/$DIR" ]] && break; sleep 1; done
+if [[ -d "$HOME/$DIR" ]]; then echo "  desktop: ~/$DIR exists"; else echo "  desktop: ~/$DIR NOT created yet"; OK=0; fi
+
+has_fid() { grep -qxF -- "$FID"; }
+if syncthing cli config folders list | has_fid; then echo "  desktop: '$FID' listed"; else echo "  desktop: '$FID' MISSING"; OK=0; fi
+for host in "${REMOTES[@]}"; do
+    if ssh "$host" 'syncthing cli config folders list' | has_fid; then echo "  $host: '$FID' listed"; else echo "  $host: '$FID' MISSING"; OK=0; fi
+done
+
+conflicts=$(find "$HOME/$DIR" -name '*sync-conflict*' 2>/dev/null)
+for host in "${REMOTES[@]}"; do
+    conflicts+=$(ssh "$host" "find ~/$DIR -name '*sync-conflict*' 2>/dev/null")
+done
+[[ -n "$conflicts" ]] && { echo "  Conflict copies found:"; echo "$conflicts" | sed 's/^/    /'; }
+
+echo
+if (( OK )); then
+    echo "Done. '$LABEL' (~/$DIR) is shared on all three."
+    echo "Real test: echo test > ~/$DIR/sync-test, wait ~10 s, then"
+    echo "  for h in ${REMOTES[*]}; do ssh \$h 'cat ~/$DIR/sync-test'; done"
+else
+    echo "Something is missing, see above. Full settings:"
+    echo "  syncthing cli config folders $FID dump-json"
+    exit 1
+fi

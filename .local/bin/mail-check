@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+# mail-check: count unread emails over IMAP and print JSON for a Waybar custom module.
+# Waybar runs this every few minutes, so Thunderbird doesn't need to be open.
+
+import imaplib
+import json
+import os
+
+# --- Settings for <EMAIL> (<MAIL_PROVIDER>) ---
+IMAP_SERVER = "<IMAP_SERVER>"
+EMAIL = "<EMAIL>"
+# The password lives in its own file, so it never ends up in the dotfiles repo
+PASS_FILE = os.path.expanduser("~/.config/mail-check-pass")
+
+
+def main():
+    try:
+        # Read the password and strip the newline at the end
+        with open(PASS_FILE) as f:
+            password = f.read().strip()
+
+        # Connect securely (SSL on port 993) and log in
+        mail = imaplib.IMAP4_SSL(IMAP_SERVER, 993, timeout=15)
+        mail.login(EMAIL, password)
+
+        # Ask how many unread messages are in the inbox (read-only, changes nothing)
+        status, data = mail.status("INBOX", "(UNSEEN)")
+        mail.logout()
+
+        # The reply looks like: INBOX (UNSEEN 3) -> pull out the number
+        unread = int(data[0].decode().split("UNSEEN")[1].strip(" )"))
+
+        if unread > 0:
+            # Show an envelope and the count; "unread" class lets CSS colour it
+            output = {"text": f"✉ {unread}", "tooltip": f"{unread} unread email(s)", "class": "unread"}
+        else:
+            # Empty text hides the module when there's nothing new
+            output = {"text": "", "class": "none"}
+
+    except Exception as e:
+        # If anything fails (no network, wrong password), show a warning and the reason on hover
+        output = {"text": "✉ !", "tooltip": f"Mail check failed: {e}", "class": "error"}
+
+    # Waybar reads this one line of JSON
+    print(json.dumps(output))
+
+
+main()

@@ -1,0 +1,139 @@
+@define-color bg-alt #383838;
+@define-color fg #d6d6d6;
+@define-color accent #87afd7;
+@define-color muted #5f87af;
+
+* {
+    font-family: Roboto, Helvetica, Arial, sans-serif;
+    font-size: 14px;
+    min-height: 0;
+    padding-bottom: 2px;
+    padding-top: 2px;
+}
+
+#battery {
+    background: transparent;
+    color: @fg;
+    opacity: 0.7;
+    padding: 2px 8px;
+}
+
+#battery.charging, #battery.plugged {
+    color: @fg;
+    padding: 2px 8px;
+}
+
+#battery.critical:not(.charging) {
+    animation-direction: alternate;
+    animation-duration: 0.5s;
+    animation-iteration-count: infinite;
+    animation-name: blink;
+    animation-timing-function: linear;
+    background-color: #f53c3c;
+    color: gray;
+}
+
+#clock {
+    background: transparent;
+    color: @fg;
+    margin-right: 4px;
+    padding: 2px 8px;
+}
+
+#network {
+    background: transparent;
+    color: @fg;
+    opacity: 0.7;
+    padding: 2px 8px;
+}
+
+#network.disconnected {
+    background: @bg-alt;
+    color: red;
+}
+
+#tray {
+    background: transparent;
+    color: @fg;
+    margin-left: 18px;
+}
+
+#tray > .passive {
+    -gtk-icon-effect: dim;
+    background: transparent;
+    color: @fg;
+}
+
+#tray > .needs-attention {
+    -gtk-icon-effect: highlight;
+    background: transparent;
+    color: @fg;
+}
+
+window#waybar {
+    background: alpha(@bg-alt, 0.7);
+    border-bottom: 1px solid @muted;
+    transition-duration: .2s;
+    transition-property: background-color;
+}
+
+#workspaces button:hover {
+    /* https://github.com/Alexays/Waybar/wiki/FAQ#the-workspace-buttons-have-a-strange-hover-effect */
+    background: @background;
+    border-bottom: 1px solid @accent;
+    box-shadow: inherit;
+    color: @fg;
+}
+
+#workspaces button {
+    background: transparent;
+    color: @fg;
+    margin-left: 2px;
+    margin-right: 2px;
+    opacity: 0.7;
+}
+
+#workspaces button.focused {
+    background: @accent;
+    color: #1c1c1c;
+    opacity: 0.8;
+}
+
+#workspaces button.urgent {
+    background-color: #eb4d4b;
+}
+
+
+/* Custom Stuff */
+#custom-audio {
+    background: transparent;
+    color: @fg;
+    opacity: 0.7;
+    padding: 2px 8px;
+}
+
+#custom-hostname {
+    background: transparent;
+    color: @fg;
+    padding: 2px 8px;
+    opacity: 0.7;
+}
+
+/* Mail notification - same style as the other custom modules */
+#custom-mail {
+    background: transparent;
+    color: @fg;
+    opacity: 0.7;
+    padding: 2px 8px;
+}
+
+
+/* Mail check failed - red, like the network disconnected style */
+#custom-mail.error {
+    color: red;
+}
+
+/* Make the mail envelope and count a bit bigger than the rest of the bar */
+#custom-mail {
+    font-size: 17px;
+}
