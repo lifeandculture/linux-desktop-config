@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Movie Mode ON
+Comment=Pause screen-off timer
+Exec=pkill -STOP -x cosmic-idle
+Icon=media-playback-pause
+Terminal=false
+Categories=Utility;

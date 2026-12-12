@@ -1,0 +1,42 @@
+cat movie-mode-on.desktop
+[Desktop Entry]
+Type=Application
+Name=Movie Mode ON
+Comment=Pause screen-off timer
+Exec=pkill -STOP -x cosmic-idle
+Icon=media-playback-pause
+Terminal=false
+Categories=Utility;
+cat movie-mode-off.desktop
+[Desktop Entry]
+Type=Application
+Name=Movie Mode OFF
+Comment=Resume screen-off timer
+Exec=pkill -CONT -x cosmic-idle
+Icon=media-playback-start
+Terminal=false
+Categories=Utility;
+
+
+
+cat .local/bin/screen-blank
+#!/bin/bash
+# 1. Trigger the lock session first so cosmic-greeter initializes
+loginctl lock-session
+
+# 2. Give the login screen exactly 3 seconds to completely load and finish its wake-up cycle
+sleep 3
+
+# 3. Forcefully cut the display hardware power AFTER the login screen has settled
+wlopm --off "*"
+
+cat .local/bin/screen-wake
+#!/bin/bash
+wlopm --on "*"
+
+command moviestat movieoff movieon
+
+#bashrrc file
+alias moviestat='ps -C cosmic-idle -o state,cmd'
+alias movieon='pkill -STOP -x cosmic-idle && echo "🎬 Movie Mode: ON (Screen sleep disabled)"'
+alias movieoff='pkill -CONT -x cosmic-idle && echo "🔒 Movie Mode: OFF (Screen sleep restored)"'
